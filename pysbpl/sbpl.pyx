@@ -1,5 +1,5 @@
-# distutils: language = C++
-#
+# distutils: language = c++
+# cython: language_level=3
 #
 # PySBPL is a python SBPL interface using cython 
 #
@@ -69,6 +69,17 @@ cdef class EnvironmentNAVXYTHETALAT:
         if self.thisptr is NULL:
             raise MemoryError()
 
+    def __dealloc__(self):
+        """Clean up C++ resources when Python object is destroyed."""
+        # NOTE: DO NOT manually free mapdata - the C++ Environment destructor handles it
+        # Manually freeing here causes double-free crashes (SIGABRT on macOS)
+        self.mapdata = NULL  # Just clear the reference
+
+        # Delete C++ environment object (its destructor will free mapdata)
+        if self.thisptr is not NULL:
+            del self.thisptr
+            self.thisptr = NULL
+
     def InitializeEnv(self, **kwargs):
         
         if 'cfg_filename' in kwargs:
@@ -89,7 +100,7 @@ cdef class EnvironmentNAVXYTHETALAT:
         return start_id, goal_id
 
     def initialize_from_file(self, filename):
-        print "loading environment from {}".format(filename)
+        print("loading environment from {}".format(filename))
         self.thisptr.InitializeEnv(filename)
         
     def initialize_from_params(self, **kwargs):
@@ -155,11 +166,21 @@ cdef class ARAPlanner:
         self.thisptr = new c_ARAPlanner(<c_DiscreteSpaceInformation*>e.thisptr, bsearch)
         self.env = <c_EnvironmentNAVXYTHETALAT*>e.thisptr
 
+    def __dealloc__(self):
+        """Clean up C++ planner when Python object is destroyed."""
+        # Note: We store env pointer but DO NOT delete it (owned by EnvironmentNAVXYTHETALAT)
+        self.env = NULL  # Just clear the reference
+
+        # Delete the planner (which we own)
+        if self.thisptr is not NULL:
+            del self.thisptr
+            self.thisptr = NULL
+
     def initialize(self, start_id, goal_id):
         if self.thisptr.set_start(start_id) == 0:
-            print 'set_start failed'
+            print('set_start failed')
         if self.thisptr.set_goal(goal_id) == 0:
-            print 'set_goal failed'
+            print('set_goal failed')
         cdef double initialEpsilon = 3.0
         self.thisptr.set_initialsolution_eps(initialEpsilon)
         cdef bool bsearchuntilfirstsolution = True;
